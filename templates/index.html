@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Searchery AI</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="shell">
+    <!-- ============================== Library ============================== -->
+    <aside class="library" id="library">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="13.5" cy="13.5" r="8.5" fill="none" stroke="currentColor" stroke-width="3"/>
+          <path d="M20 20l7 7" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>
+          <path d="M13.5 9.2l1.2 3.1 3.1 1.2-3.1 1.2-1.2 3.1-1.2-3.1-3.1-1.2 3.1-1.2z" fill="currentColor"/>
+        </svg>
+        <span class="brand-name">Searchery <em>AI</em></span>
+        <button class="icon-btn close-library" id="closeLibrary" aria-label="Close library">✕</button>
+      </div>
+
+      <label class="dropzone" id="dropzone" tabindex="0">
+        <input type="file" id="fileInput" multiple
+               accept="{% for e in extensions %}.{{ e }}{% if not loop.last %},{% endif %}{% endfor %}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-5 5m5-5l5 5M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <strong>Drop files or click to upload</strong>
+        <span>PDF, Word, text, Markdown, CSV, HTML · up to {{ max_mb }} MB</span>
+      </label>
+      <div class="upload-queue" id="uploadQueue"></div>
+
+      <div class="library-head">
+        <h2>Library</h2>
+        <span class="count" id="docCount">0</span>
+      </div>
+      <input class="filter" id="docFilter" type="search" placeholder="Filter documents…" aria-label="Filter documents">
+      <ul class="doc-list" id="docList"></ul>
+      <p class="empty-lib" id="emptyLibrary">No documents yet. Add some above to start searching.</p>
+
+      <footer class="status" id="status">
+        <span class="dot"></span><span id="statusText">Connecting…</span>
+      </footer>
+    </aside>
+
+    <!-- ================================ Main ================================ -->
+    <main class="main">
+      <button class="icon-btn open-library" id="openLibrary" aria-label="Open library">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+
+      <section class="hero" id="hero">
+        <h1>Ask your documents <span>anything.</span></h1>
+        <p>Semantic search and answers with sources, running entirely on your own machine.</p>
+      </section>
+
+      <form class="query" id="queryForm" autocomplete="off">
+        <div class="mode" role="tablist" aria-label="Mode">
+          <button type="button" role="tab" class="mode-btn active" data-mode="ask" aria-selected="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" fill="currentColor"/></svg>Ask
+          </button>
+          <button type="button" role="tab" class="mode-btn" data-mode="search" aria-selected="false">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Search
+          </button>
+          <span class="mode-slider"></span>
+        </div>
+        <div class="query-box">
+          <input id="queryInput" type="text" maxlength="500"
+                 placeholder="Ask a question about your documents…" aria-label="Query">
+          <kbd class="hint">/</kbd>
+          <button class="submit" type="submit" aria-label="Go">
+            <svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <div class="suggestions" id="suggestions"></div>
+      </form>
+
+      <section class="results" id="results" aria-live="polite"></section>
+    </main>
+  </div>
+
+  <!-- Passage / document preview -->
+  <dialog class="preview" id="preview">
+    <header>
+      <div>
+        <h3 id="previewTitle"></h3>
+        <span id="previewMeta"></span>
+      </div>
+      <a id="previewOpen" target="_blank" rel="noopener" class="link">Open file ↗</a>
+      <button class="icon-btn" id="previewClose" aria-label="Close">✕</button>
+    </header>
+    <div class="preview-body" id="previewBody"></div>
+  </dialog>
+
+  <div class="toasts" id="toasts"></div>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
