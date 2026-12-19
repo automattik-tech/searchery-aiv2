@@ -7,13 +7,14 @@ answers can cite "report.pdf, p. 4".
 import csv
 import html
 import io
+import math
 import re
 from pathlib import Path
 
 IMAGE_EXTENSIONS = {"png", "jpg", "jpeg"}
 
 # Bump when extraction changes, so existing libraries are re-read on start.
-EXTRACT_VERSION = 2
+EXTRACT_VERSION = 3
 
 
 def extract(path: Path):
@@ -48,6 +49,7 @@ def _pdf(path: Path):
         page_texts = _pdf_pages_pdfium(path)
     except ImportError:
         page_texts = _pdf_pages_pypdf(path)
+    page_texts = strip_repeated_lines(page_texts)
     pages = []
     for number, text in enumerate(page_texts, start=1):
         # Re-join words hyphenated across line breaks.
@@ -55,6 +57,48 @@ def _pdf(path: Path):
         if text.strip():
             pages.append((text, number))
     return pages
+
+
+def _line_key(line):
+    """Compare lines with digits masked and word order ignored.
+
+    Page numbers and dates change on every page, and left and right pages
+    often put them on opposite sides ("206 JOSHUA 5" / "JOSHUA 5 207").
+    """
+    return " ".join(sorted(re.sub(r"\d+", "#", line.lower()).split()))
+
+
+def strip_repeated_lines(page_texts, window=10, share=0.4, max_len=80):
+    """Remove running headers, footers, page numbers and printer's marks.
+
+    A short line counts as a header or footer when (digits ignored) it shows
+    up on at least ``share`` of the pages within ``window`` pages either
+    side. Looking at nearby pages instead of the whole file catches headers
+    that change by section, such as "JOSHUA 24" over every page of Joshua.
+    Body text rarely repeats across that many pages, so it is kept.
+    """
+    n = len(page_texts)
+    if n < 4:
+        return page_texts
+    keys = [
+        {_line_key(l) for l in text.split("\n") if l.strip() and len(l.strip()) <= max_len}
+        for text in page_texts
+    ]
+    cleaned = []
+    for i, text in enumerate(page_texts):
+        lo, hi = max(0, i - window), min(n, i + window + 1)
+        need = max(3, math.ceil((hi - lo) * share))
+        repeated = {
+            k for k in keys[i]
+            if sum(1 for j in range(lo, hi) if k in keys[j]) >= need
+        }
+        if repeated:
+            text = "\n".join(
+                l for l in text.split("\n")
+                if not (l.strip() and len(l.strip()) <= max_len and _line_key(l) in repeated)
+            )
+        cleaned.append(text)
+    return cleaned
 
 
 def _pdf_pages_pdfium(path: Path):
