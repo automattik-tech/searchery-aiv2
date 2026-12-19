@@ -1,6 +1,7 @@
 flask>=3.0
 numpy>=1.26
 pypdf>=4.0
+pypdfium2>=4.30   # PDF text without stray spaces inside words
 python-docx>=1.1
 sentence-transformers>=3.0
 transformers>=4.44

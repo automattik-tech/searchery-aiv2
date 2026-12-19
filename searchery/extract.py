@@ -12,6 +12,9 @@ from pathlib import Path
 
 IMAGE_EXTENSIONS = {"png", "jpg", "jpeg"}
 
+# Bump when extraction changes, so existing libraries are re-read on start.
+EXTRACT_VERSION = 2
+
 
 def extract(path: Path):
     ext = path.suffix.lower().lstrip(".")
@@ -41,20 +44,96 @@ def _read_text(path: Path) -> str:
 
 
 def _pdf(path: Path):
-    from pypdf import PdfReader
-
-    reader = PdfReader(str(path))
+    try:
+        page_texts = _pdf_pages_pdfium(path)
+    except ImportError:
+        page_texts = _pdf_pages_pypdf(path)
     pages = []
-    for number, page in enumerate(reader.pages, start=1):
-        try:
-            text = page.extract_text() or ""
-        except Exception:  # a single broken page should not sink the file
-            text = ""
+    for number, text in enumerate(page_texts, start=1):
         # Re-join words hyphenated across line breaks.
         text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)
         if text.strip():
             pages.append((text, number))
     return pages
+
+
+def _pdf_pages_pdfium(path: Path):
+    """Extract page text with PDFium (the PDF engine in Chrome).
+
+    Typeset PDFs (books, InDesign exports) usually store real space
+    characters between words, and kerning as small gaps *inside* words.
+    Every PDF reader guesses extra spaces from gaps, which turns kerned
+    words into "Af ter" and "ser vant". PDFium marks which spaces it guessed,
+    so on lines where most word breaks are real spaces, the guessed ones are
+    dropped. Lines made of gaps only (e.g. LaTeX output) keep them.
+    """
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    texts = []
+    pdf = pdfium.PdfDocument(str(path))
+    try:
+        for page in pdf:
+            try:
+                textpage = page.get_textpage()
+                handle = textpage.raw
+                count = raw.FPDFText_CountChars(handle)
+                text = textpage.get_text_range(0, count)
+                if len(text) == count:  # one string position per PDF character
+                    chars = [
+                        (ch, ch == " " and bool(raw.FPDFText_IsGenerated(handle, i)))
+                        for i, ch in enumerate(text)
+                    ]
+                else:  # rare (characters outside the BMP): ask char by char
+                    chars = [
+                        (chr(raw.FPDFText_GetUnicode(handle, i)), bool(raw.FPDFText_IsGenerated(handle, i)))
+                        for i in range(count)
+                    ]
+                texts.append(_drop_guessed_spaces(chars))
+                textpage.close()
+            except Exception:  # a single broken page should not sink the file
+                texts.append("")
+            finally:
+                page.close()
+    finally:
+        pdf.close()
+    return texts
+
+
+def _drop_guessed_spaces(chars):
+    """``chars`` is ``[(character, was_guessed)]`` for one page."""
+    lines, line = [], []
+    for ch, guessed in chars:
+        if ch == "\n":
+            lines.append(line)
+            line = []
+        elif ch == "\r":
+            continue
+        elif ch == "\x02":  # PDFium's marker for a line-end soft hyphen
+            line.append(("-", False))
+        else:
+            line.append((ch, guessed))
+    lines.append(line)
+
+    out = []
+    for line in lines:
+        real = sum(1 for ch, g in line if ch == " " and not g)
+        guessed = sum(1 for ch, g in line if ch == " " and g)
+        trust_real = real > 0 and real >= guessed
+        out.append("".join(ch for ch, g in line if not (trust_real and g and ch == " ")))
+    return "\n".join(out)
+
+
+def _pdf_pages_pypdf(path: Path):
+    from pypdf import PdfReader
+
+    texts = []
+    for page in PdfReader(str(path)).pages:
+        try:
+            texts.append(page.extract_text() or "")
+        except Exception:
+            texts.append("")
+    return texts
 
 
 def _docx(path: Path):

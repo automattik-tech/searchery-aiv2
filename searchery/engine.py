@@ -29,7 +29,7 @@ import numpy as np
 
 from . import config, models
 from .chunking import chunk_text, split_sentences
-from .extract import extract
+from .extract import EXTRACT_VERSION, extract
 
 log = logging.getLogger(__name__)
 
@@ -123,6 +123,9 @@ class SearchEngine:
             if meta.get("embed_model") != config.EMBED_MODEL:
                 log.info("Embedding model changed: rebuilding the index")
                 return
+            if meta.get("extract_version") != EXTRACT_VERSION:
+                log.info("Text extraction improved: re-reading all documents")
+                return
             if vectors is None or len(vectors) != len(meta["chunks"]):
                 log.warning("Index files out of step: rebuilding")
                 return
@@ -132,7 +135,7 @@ class SearchEngine:
             log.warning("Could not read the index (%s): rebuilding", exc)
 
     def _save(self):
-        meta = {"embed_model": config.EMBED_MODEL, "docs": self.docs, "chunks": self.chunks}
+        meta = {"embed_model": config.EMBED_MODEL, "extract_version": EXTRACT_VERSION, "docs": self.docs, "chunks": self.chunks}
         tmp_meta = self._meta_path.with_suffix(".json.tmp")
         tmp_meta.write_text(json.dumps(meta))
         with open(self._vec_path.with_suffix(".tmp"), "wb") as fh:
