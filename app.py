@@ -20,7 +20,12 @@ _indexing = {"busy": False}
 
 
 def _startup():
-    """Load models and catch up on files added while the app was stopped."""
+    """Load models and catch up on files added while the app was stopped.
+
+    Models load at the same time as indexing, so the first question after
+    a long re-index does not also have to wait for them.
+    """
+    models.warm_up()
     _indexing["busy"] = True
     try:
         engine.sync()
@@ -28,7 +33,6 @@ def _startup():
         log.warning("Initial sync failed: %s", exc)
     finally:
         _indexing["busy"] = False
-    models.warm_up()
 
 
 def allowed_file(filename):

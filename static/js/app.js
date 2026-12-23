@@ -237,6 +237,17 @@
   const meter = (value, label) => `<span class="confidence">${label}
       <span class="meter"><i style="width:${Math.round(value * 100)}%"></i></span>${Math.round(value * 100)}%</span>`;
 
+  // "0.42s", with where the time went in a tooltip.
+  function timeLabel(data) {
+    const secs = data.elapsed < 0.1 ? "&lt;0.1s" : `${data.elapsed}s`;
+    if (data.cached) return `<span title="Asked before: answered from memory">${secs} · cached</span>`;
+    const t = data.timings || {};
+    const names = { search: "Search", rerank: "Re-rank", read: "Read" };
+    const tip = Object.keys(names).filter((k) => k in t)
+      .map((k) => `${names[k]} ${t[k].toFixed(2)}s`).join(" · ");
+    return `<span title="${escapeHtml(tip)}">${secs}</span>`;
+  }
+
   let lastAnswers = null;
   let lastSearch = null;
 
@@ -254,7 +265,7 @@
         <div class="meta-row">${sourceButton(best.document, best.page, 0, "answer")}
           ${meter(best.confidence, "Confidence")}
           ${best.support > 1 ? `<span>Found in ${best.support} passages</span>` : ""}
-          <span>${data.elapsed < 0.1 ? "&lt;0.1" : data.elapsed}s</span></div>
+          ${timeLabel(data)}</div>
       </article>`;
       if (rest.length) {
         html += `<h2 class="section-title">Other possible answers</h2><div class="alt-grid">`;

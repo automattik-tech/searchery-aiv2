@@ -42,7 +42,7 @@ CHUNK_CHARS = _env("SEARCHERY_CHUNK_CHARS", 900, int)
 CHUNK_OVERLAP = _env("SEARCHERY_CHUNK_OVERLAP", 150, int)
 
 # --- Retrieval / QA -------------------------------------------------------
-CANDIDATES = _env("SEARCHERY_CANDIDATES", 24, int)    # hybrid retrieval pool
+CANDIDATES = _env("SEARCHERY_CANDIDATES", 16, int)    # passages the re-ranker scores
 QA_PASSAGES = _env("SEARCHERY_QA_PASSAGES", 5, int)   # passages read by the QA model
 MIN_ANSWER_SCORE = _env("SEARCHERY_MIN_ANSWER_SCORE", 0.05, float)
 

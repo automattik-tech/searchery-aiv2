@@ -26,10 +26,21 @@ def _load_embedder():
 
 
 def _load_reranker():
-    _configure_torch()
     from sentence_transformers import CrossEncoder
 
-    return CrossEncoder(config.RERANK_MODEL, device="cpu", max_length=384)
+    torch = _configure_torch()
+    # Passages are ~200 tokens, so 256 covers question + passage.
+    model = CrossEncoder(config.RERANK_MODEL, device="cpu", max_length=256)
+    if config.QUANTIZE:
+        try:
+            # In place: newer sentence-transformers won't take a swapped model.
+            torch.ao.quantization.quantize_dynamic(
+                model.model, {torch.nn.Linear}, dtype=torch.qint8, inplace=True
+            )
+            log.info("Re-ranker quantised to int8")
+        except Exception as exc:
+            log.warning("Re-ranker quantisation skipped: %s", exc)
+    return model
 
 
 class ExtractiveReader:
@@ -109,6 +120,23 @@ def _load_qa():
     return ExtractiveReader(model, tokenizer)
 
 
+def _practice(name, model):
+    """Run one tiny input through a fresh model.
+
+    PyTorch sets up thread pools and memory on the first run, which can add
+    seconds; doing it here keeps that cost off the first real question.
+    """
+    try:
+        if name == "embedder":
+            model.encode(["warm up"], show_progress_bar=False)
+        elif name == "reranker":
+            model.predict([("warm up", "warm up text")], show_progress_bar=False)
+        elif name == "qa":
+            model("What is this?", ["This is a warm up."])
+    except Exception as exc:
+        log.warning("Warm-up run for %s failed: %s", name, exc)
+
+
 _LOADERS = {"embedder": _load_embedder, "reranker": _load_reranker, "qa": _load_qa}
 
 
@@ -119,7 +147,9 @@ def get(name):
         if name not in _models:
             log.info("Loading %s model...", name)
             try:
-                _models[name] = _LOADERS[name]()
+                model = _LOADERS[name]()
+                _practice(name, model)
+                _models[name] = model
                 _errors.pop(name, None)
             except Exception as exc:
                 _errors[name] = str(exc)

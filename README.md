@@ -20,7 +20,7 @@ Files go in `uploaded_files/` and the index lives in `data/`. If you drop files 
 |---|---|---|
 | 1. Chunking | Each document is split into overlapping passages of about 900 characters, cut at sentence boundaries. PDFs keep their page numbers. | – |
 | 2. Hybrid retrieval | Vector similarity and BM25 keyword scores are combined with reciprocal-rank fusion. | `all-MiniLM-L6-v2` (22M) |
-| 3. Re-ranking | A cross-encoder reads the question and each candidate passage together. | `ms-marco-MiniLM-L-6-v2` (22M) |
+| 3. Re-ranking | A cross-encoder reads the question and each of the 16 best candidate passages together. | `ms-marco-MiniLM-L-6-v2` (22M, int8) |
 | 4. Reading | Extractive QA runs on each of the top 5 passages separately. It can also say there's no answer. | `tinyroberta-squad2` (82M, int8) |
 | 5. Fusion | Each answer's score is its QA confidence weighted by passage relevance. Duplicate answers are merged, and agreement between passages raises the score. | – |
 
@@ -30,13 +30,23 @@ What changed from the original `app.py`:
 - The index is updated incrementally and saved to disk, so it isn't re-encoded on every upload or at startup.
 - Security fixes: path traversal in delete, XSS in snippets, and the broken favicon route.
 
+## Speed
+
+On a Bible-sized library (about 800,000 words), a question takes about 0.3 s on 3 CPU threads, or 0.6 s on one.
+- Models load while the library is indexing, and each gets a practice run, so the first question isn't slow.
+- Questions keep working during indexing, using whatever has been indexed so far.
+- Keyword search uses an inverted index, so its cost doesn't grow with library size.
+- Repeated questions are answered from memory until the library changes.
+- Hover over an answer's time to see how long each step took: search, re-rank and read.
+
 ## Configuration (environment variables)
 
 | Variable | Default | Notes |
 |---|---|---|
 | `SEARCHERY_QA_MODEL` | `deepset/tinyroberta-squad2` | Use `deepset/roberta-base-squad2` for slightly better answers at about 2× the cost |
 | `SEARCHERY_RERANK` | `1` | Set to `0` on very slow machines |
-| `SEARCHERY_QUANTIZE` | `1` | int8 QA model |
+| `SEARCHERY_QUANTIZE` | `1` | int8 re-ranker and QA model |
+| `SEARCHERY_CANDIDATES` | `16` | Passages the re-ranker scores: the slowest step. Lower is faster |
 | `SEARCHERY_QA_PASSAGES` | `5` | Fewer passages give faster answers |
 | `SEARCHERY_THREADS` | CPU count − 1 | |
 | `SEARCHERY_MAX_UPLOAD_MB` | `50` | |
