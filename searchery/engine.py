@@ -18,6 +18,7 @@ Pipeline for a question:
 import hashlib
 import json
 import logging
+import os
 import math
 import re
 import threading
@@ -112,8 +113,10 @@ def _fingerprint(path: Path):
 
 
 class SearchEngine:
-    def __init__(self, upload_folder: Path, data_folder: Path):
+    def __init__(self, upload_folder: Path, data_folder: Path, watch_folders=()):
         self.upload_folder = Path(upload_folder)
+        # Folders searched in place (never copied, changed or deleted).
+        self.watch_folders = [Path(f).expanduser() for f in watch_folders]
         self.data_folder = Path(data_folder)
         self.upload_folder.mkdir(parents=True, exist_ok=True)
         self.data_folder.mkdir(parents=True, exist_ok=True)
@@ -121,12 +124,15 @@ class SearchEngine:
         self._vec_path = self.data_folder / "embeddings.npy"
         self._lock = threading.RLock()
 
-        self.docs = {}      # filename -> metadata
+        self.docs = {}      # key -> metadata; key is the filename for uploads,
+                            # "Folder/sub/file.pdf" for files in watched folders
         self.chunks = []    # [{"doc", "page", "text"}]
         self.vectors = np.zeros((0, 0), dtype=np.float32)
         self._bm25 = None
         self._version = 0               # bumped on every change; keys the cache
         self._cache = OrderedDict()     # recent questions -> results
+        self._sync_lock = threading.Lock()
+        self.syncing = False
         self._load()
 
     # ------------------------------------------------------------------ storage
@@ -165,39 +171,89 @@ class SearchEngine:
         return self._bm25
 
     # ----------------------------------------------------------------- indexing
+    def _discover(self):
+        """Every supported file: ``{key: (path, source)}``.
+
+        Uploads are keyed by filename. Files in watched folders are keyed by
+        the folder's name plus their path inside it, so two "notes.txt" in
+        different folders stay separate.
+        """
+        def supported(p):
+            return p.suffix.lower().lstrip(".") in config.ALLOWED_EXTENSIONS and not p.name.startswith(".")
+
+        found = {
+            p.name: (p, "upload") for p in self.upload_folder.iterdir() if p.is_file() and supported(p)
+        }
+        labels = [f.name or str(f) for f in self.watch_folders]
+        skip = {self.data_folder.resolve(), self.upload_folder.resolve()}
+        for root, label in zip(self.watch_folders, labels):
+            if labels.count(label) > 1:  # two watched folders with one name
+                label = f"{root.parent.name}/{label}"
+            if not root.is_dir():
+                log.warning("Watched folder not found: %s", root)
+                continue
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = [d for d in dirnames if not d.startswith(".")
+                               and (Path(dirpath) / d).resolve() not in skip]
+                for name in filenames:
+                    path = Path(dirpath) / name
+                    if supported(path):
+                        found[f"{label}/{path.relative_to(root).as_posix()}"] = (path, "folder")
+        return found
+
     def sync(self):
-        """Index new or changed files in the upload folder; drop missing ones.
+        """Index new or changed files; drop files that are gone.
 
         Files are read and embedded without holding the lock, so search and
         questions keep working (on what is indexed so far) during a long
-        re-index of a big library.
+        re-index. Only one sync runs at a time; a second call returns at once.
         """
-        on_disk = {
-            p.name: p for p in self.upload_folder.iterdir()
-            if p.is_file() and p.suffix.lower().lstrip(".") in config.ALLOWED_EXTENSIONS
-        }
-        with self._lock:
-            for name in list(self.docs):
-                if name not in on_disk:
-                    self._remove(name)
-            known = {name: doc.get("sha1") for name, doc in self.docs.items()}
-        for name, path in sorted(on_disk.items()):
-            try:
-                if known.get(name) != _fingerprint(path):
-                    self.add(path, save=False)
-            except Exception as exc:
-                log.warning("Could not index %s: %s", name, exc)
-        with self._lock:
-            self._save()
-            self._bm25_index()
+        if not self._sync_lock.acquire(blocking=False):
+            return
+        self.syncing = True
+        try:
+            found = self._discover()
+            with self._lock:
+                for key in list(self.docs):
+                    if key not in found:
+                        self._remove(key)
+                known = dict(self.docs)
+            changed = False
+            for key, (path, source) in sorted(found.items()):
+                try:
+                    stat = path.stat()
+                    doc = known.get(key)
+                    # Cheap check first; hash only files whose size or date moved.
+                    if doc and doc.get("size") == stat.st_size and doc.get("mtime") == stat.st_mtime:
+                        continue
+                    if doc and doc.get("sha1") == _fingerprint(path):
+                        with self._lock:
+                            if key in self.docs:
+                                self.docs[key]["mtime"] = stat.st_mtime
+                        continue
+                    self.add(path, key=key, source=source, save=False)
+                    changed = True
+                except Exception as exc:
+                    log.warning("Could not index %s: %s", key, exc)
+            with self._lock:
+                if changed or len(found) != len(known):
+                    self._save()
+                self._bm25_index()
+        finally:
+            self.syncing = False
+            self._sync_lock.release()
 
-    def add(self, path: Path, save=True):
+    def set_watch_folders(self, folders):
+        self.watch_folders = [Path(f).expanduser() for f in folders]
+
+    def add(self, path: Path, key=None, source="upload", save=True):
         path = Path(path)
+        key = key or path.name
         sections = extract(path)
         new_chunks = []
         for text, page in sections:
             for piece in chunk_text(text, config.CHUNK_CHARS, config.CHUNK_OVERLAP):
-                new_chunks.append({"doc": path.name, "page": page, "text": piece})
+                new_chunks.append({"doc": key, "page": page, "text": piece})
 
         vectors = None
         if new_chunks:
@@ -211,17 +267,21 @@ class SearchEngine:
             ).astype(np.float32)
 
         with self._lock:
-            self._remove(path.name)
+            self._remove(key)
             if vectors is not None:
                 self.vectors = vectors if self.vectors.size == 0 else np.vstack([self.vectors, vectors])
                 # A new list, so a search running right now keeps a
                 # consistent snapshot of the old one.
                 self.chunks = self.chunks + new_chunks
             pages = sorted({p for _, p in sections if p})
-            self.docs[path.name] = {
-                "name": path.name,
+            stat = path.stat()
+            self.docs[key] = {
+                "name": key,
+                "path": str(path.resolve()),
+                "source": source,
                 "type": path.suffix.lower().lstrip("."),
-                "size": path.stat().st_size,
+                "size": stat.st_size,
+                "mtime": stat.st_mtime,
                 "sha1": _fingerprint(path),
                 "chunks": len(new_chunks),
                 "pages": pages[-1] if pages else None,
@@ -233,7 +293,7 @@ class SearchEngine:
             if save:
                 self._save()
                 self._bm25_index()  # build now, not on the next question
-            return self.docs[path.name]
+            return self.docs[key]
 
     def _remove(self, name):
         if name not in self.docs:
@@ -269,6 +329,15 @@ class SearchEngine:
                 while len(self._cache) > 64:
                     self._cache.popitem(last=False)
         return result, False
+
+    def file_path(self, key):
+        """Where a document's file is, or None if it isn't indexed."""
+        with self._lock:
+            doc = self.docs.get(key)
+        if doc is None:
+            return None
+        # Indexes made before watched folders existed have no "path".
+        return Path(doc.get("path") or self.upload_folder / key)
 
     def list_documents(self):
         with self._lock:
