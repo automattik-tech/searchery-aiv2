@@ -14,6 +14,11 @@ python app.py            # open http://127.0.0.1:5000
 The first run downloads about 400 MB of models from Hugging Face. After that it works offline.
 Files go in `uploaded_files/` and the index lives in `data/`. If you drop files into `uploaded_files/` yourself, they're indexed at the next start.
 
+
+## Desktop app (Linux and Windows)
+
+Searchery Desktop puts document search and [Searchery Photos](https://github.com/automattik-tech/searchery-photos) in one app with its own window, and keeps chosen folders searchable automatically. See [desktop/README.md](desktop/README.md).
+
 ## How question answering works
 
 | Step | What happens | Model (CPU) |

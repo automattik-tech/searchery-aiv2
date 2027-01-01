@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Searchery</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #fff; --panel-2: #fbfaf7; --ink: #1c1b22; --ink-2: #55535f; --ink-3: #8d8a96;
+    --line: #e7e4dd; --accent: #4f46e5; --accent-2: #7c3aed; --accent-soft: #eeedfd; --bad: #dc2626;
+    --font: "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, "Cantarell", sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111016; --panel: #18171f; --panel-2: #1d1c25; --ink: #ecebf2; --ink-2: #b4b1c0; --ink-3: #7c7989;
+      --line: #2a2834; --accent: #8b85ff; --accent-2: #b38bff; --accent-soft: #24223a; color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font); }
+  body { display: grid; grid-template-columns: 76px 1fr; overflow: hidden; }
+
+  nav { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0 14px;
+        background: var(--panel); border-right: 1px solid var(--line); }
+  .logo { width: 36px; height: 36px; margin-bottom: 14px; }
+  nav button { all: unset; box-sizing: border-box; width: 62px; padding: 9px 0 7px; border-radius: 12px; cursor: pointer;
+               display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--ink-3);
+               font-size: 11px; font-weight: 600; letter-spacing: .01em; }
+  nav button svg { width: 22px; height: 22px; }
+  nav button:hover { color: var(--ink); background: var(--panel-2); }
+  nav button[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
+  nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  nav .spacer { flex: 1; }
+
+  main { position: relative; min-width: 0; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+
+  #folders { position: absolute; inset: 0; overflow: auto; padding: 44px 32px 60px; }
+  .page { max-width: 760px; margin: 0 auto; }
+  h1 { font: 600 30px/1.2 var(--serif); margin: 0 0 6px; letter-spacing: -.01em; }
+  .lead { color: var(--ink-2); margin: 0 0 28px; max-width: 60ch; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; margin-bottom: 18px; }
+  .card h2 { font-size: 15px; margin: 0 0 2px; display: flex; align-items: center; gap: 8px; }
+  .card h2 svg { width: 18px; height: 18px; color: var(--accent); }
+  .card p { margin: 0 0 14px; color: var(--ink-3); font-size: 13px; }
+  ul { list-style: none; margin: 0 0 14px; padding: 0; }
+  li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line);
+       border-radius: 10px; margin-bottom: 6px; background: var(--panel-2); }
+  li .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  li .path b { font-weight: 600; }
+  li .path span { color: var(--ink-3); }
+  li.none { color: var(--ink-3); font-size: 13px; justify-content: center; border-style: dashed; background: none; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn { all: unset; box-sizing: border-box; cursor: pointer; padding: 8px 14px; border-radius: 10px; font-weight: 600; font-size: 13px;
+         border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  .btn:hover { border-color: var(--ink-3); }
+  .btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; border-color: transparent; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .remove { all: unset; cursor: pointer; color: var(--ink-3); font-size: 12.5px; font-weight: 600; padding: 2px 6px; border-radius: 6px; }
+  .remove:hover { color: var(--bad); background: var(--panel); }
+  label.switch { display: flex; align-items: center; gap: 12px; cursor: pointer; font-weight: 600; }
+  label.switch input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+  .foot { color: var(--ink-3); font-size: 12.5px; margin-top: 22px; }
+  code { font-size: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+  .error { color: var(--bad); font-size: 13px; margin: -4px 0 12px; }
+</style>
+</head>
+<body>
+<nav aria-label="Searchery">
+  <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#g)"/><circle cx="14" cy="14" r="6.5" fill="none" stroke="#fff" stroke-width="2.6"/><path d="M19 19l5.5 5.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>
+  <button data-view="documents" aria-current="page">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+    Documents</button>
+  <button data-view="photos">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
+    Photos</button>
+  <div class="spacer"></div>
+  <button data-view="folders">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+    Folders</button>
+</nav>
+
+<main>
+  <iframe id="documents" title="Documents"></iframe>
+  <iframe id="photos" title="Photos" hidden></iframe>
+  <section id="folders" hidden>
+    <div class="page">
+      <h1>Your folders</h1>
+      <p class="lead">Searchery keeps these folders searchable. New, changed and deleted files are picked up automatically
+        while the app is open. Files are only read: Searchery never changes, moves or deletes them.</p>
+
+      <div class="card" data-kind="document_folders">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></svg>Document folders</h2>
+        <p>PDF, Word, text, Markdown, HTML and CSV files, including subfolders.</p>
+        <div class="error" hidden></div>
+        <ul></ul>
+        <div class="row"><button class="btn primary" data-act="choose">Add folder…</button></div>
+      </div>
+
+      <div class="card" data-kind="photo_folders">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>Photo folders</h2>
+        <p>JPEG, PNG, HEIC, WebP and more, including subfolders.</p>
+        <div class="error" hidden></div>
+        <ul></ul>
+        <div class="row"><button class="btn primary" data-act="choose">Add folder…</button></div>
+      </div>
+
+      <div class="card">
+        <label class="switch"><input type="checkbox" id="autostart"> Open Searchery when I log in</label>
+      </div>
+      <p class="foot">Search indexes, thumbnails and anything you add with the Upload buttons are kept in
+        <code id="dataFolder"></code>. AI models are downloaded once, the first time they're needed.</p>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const views = ["documents", "photos", "folders"];
+  let state = null;
+
+  function show(view) {
+    for (const v of views) $(`#${v}`).hidden = v !== view;
+    for (const b of document.querySelectorAll("nav button")) {
+      if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    }
+    try { localStorage.setItem("view", view); } catch { /* storage off */ }
+  }
+
+  function render(next) {
+    state = next;
+    for (const card of document.querySelectorAll(".card[data-kind]")) {
+      const kind = card.dataset.kind;
+      const folders = state[kind];
+      const sep = state.sep || "/";
+      // Linux shows home as ~; Windows users know their full paths instead.
+      const tidy = (p) => (!state.windows && (p === state.home || p.startsWith(state.home + sep))) ? "~" + p.slice(state.home.length) : p;
+      $("ul", card).innerHTML = folders.length ? folders.map((p) => {
+        const shown = tidy(p), cut = shown.lastIndexOf(sep);
+        return `<li><div class="path" title="${esc(p)}"><span>${esc(shown.slice(0, cut + 1))}</span><b>${esc(shown.slice(cut + 1))}</b></div>
+          <button class="remove" data-path="${esc(p)}">Remove</button></li>`;
+      }).join("") : `<li class="none">No folders yet</li>`;
+      const row = $(".row", card);
+      row.querySelectorAll("[data-act=suggest]").forEach((b) => b.remove());
+      const s = state.suggestions[kind];
+      if (s) row.insertAdjacentHTML("beforeend",
+        `<button class="btn" data-act="suggest" data-path="${esc(s)}">+ Add ${esc(tidy(s))}</button>`);
+      const err = $(".error", card);
+      err.hidden = !(next.error && next.errorKind === kind);
+      err.textContent = next.error || "";
+    }
+    $("#autostart").checked = state.autostart;
+    $("#dataFolder").textContent = state.data_folder;
+  }
+
+  async function call(kind, method, ...args) {
+    const next = await window.pywebview.api[method](...args);
+    render({ ...next, errorKind: kind });
+  }
+
+  document.querySelector("nav").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-view]");
+    if (b) show(b.dataset.view);
+  });
+  $("#folders").addEventListener("click", (e) => {
+    const card = e.target.closest(".card[data-kind]");
+    if (!card) return;
+    const kind = card.dataset.kind;
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.act === "choose") call(kind, "choose_folder", kind);
+    else if (t.dataset.act === "suggest") call(kind, "add_folder", kind, t.dataset.path);
+    else if (t.classList.contains("remove")) call(kind, "remove_folder", kind, t.dataset.path);
+  });
+  $("#autostart").addEventListener("change", (e) => call(null, "set_autostart", e.target.checked));
+
+  window.addEventListener("pywebviewready", async () => {
+    const first = await window.pywebview.api.get_state();
+    $("#documents").src = first.urls.documents;
+    $("#photos").src = first.urls.photos;
+    render(first);
+    let view = null;
+    try { view = localStorage.getItem("view"); } catch { /* storage off */ }
+    // First launch with nothing set up: start on Folders.
+    if (!first.document_folders.length && !first.photo_folders.length && !view) view = "folders";
+    show(views.includes(view) ? view : "documents");
+  });
+})();
+</script>
+</body>
+</html>

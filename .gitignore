@@ -4,3 +4,6 @@ data/
 uploaded_files/
 *.pyc
 *.zip
+build/
+dist/
+*.AppImage

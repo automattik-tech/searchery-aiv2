@@ -131,6 +131,8 @@ svg { width: 1em; height: 1em; }
 .t-png, .t-jpg, .t-jpeg { background: #a855f7; }
 .doc-name { font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-meta { font-size: 11.5px; color: var(--ink-3); }
+.doc-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc .delete[hidden], [hidden] { display: none !important; }
 .doc-meta .warn { color: var(--warn); }
 .doc .delete {
   opacity: 0; border: 0; background: none; padding: 6px; border-radius: 8px; color: var(--ink-3);
