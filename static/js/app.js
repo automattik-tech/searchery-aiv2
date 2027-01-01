@@ -44,7 +44,7 @@
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   }
 
-  const fileUrl = (name) => `/files/${encodeURIComponent(name)}`;
+  const fileUrl = (name) => `/files/${name.split("/").map(encodeURIComponent).join("/")}`;
   const docType = (name) => (name.split(".").pop() || "").toLowerCase();
   const icon = (name) => `<span class="doc-icon t-${escapeHtml(docType(name))}">${escapeHtml(docType(name))}</span>`;
 
@@ -79,11 +79,15 @@
       if (d.pages) bits.push(`${d.pages} page${d.pages > 1 ? "s" : ""}`);
       if (d.words) bits.push(`${d.words.toLocaleString()} words`);
       const warn = d.searchable ? "" : ` · <span class="warn">no text found</span>`;
+      const inFolder = d.source === "folder";
+      const slash = d.name.lastIndexOf("/");
+      const shown = inFolder ? d.name.slice(slash + 1) : d.name;
+      const where = inFolder ? `<div class="doc-meta doc-where">${escapeHtml(d.name.slice(0, slash))}</div>` : "";
       return `<li class="doc" data-name="${escapeHtml(d.name)}" title="${escapeHtml(d.name)}">
         ${icon(d.name)}
-        <div><div class="doc-name">${escapeHtml(d.name)}</div>
+        <div><div class="doc-name">${escapeHtml(shown)}</div>${where}
              <div class="doc-meta">${bits.join(" · ")}${warn}</div></div>
-        <button class="delete" aria-label="Delete ${escapeHtml(d.name)}">
+        <button class="delete" ${inFolder ? "hidden" : ""} aria-label="Delete ${escapeHtml(d.name)}">
           <svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6m4-6v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button></li>`;
     }).join("");

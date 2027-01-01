@@ -21,6 +21,11 @@ def _env(name, default, cast=str):
 UPLOAD_FOLDER = Path(_env("SEARCHERY_UPLOAD_FOLDER", str(BASE_DIR / "uploaded_files")))
 DATA_FOLDER = Path(_env("SEARCHERY_DATA_FOLDER", str(BASE_DIR / "data")))
 MAX_UPLOAD_MB = _env("SEARCHERY_MAX_UPLOAD_MB", 50, int)
+# Folders searched in place, never copied or changed. Separate several with
+# ":" (Mac/Linux) or ";" (Windows). Subfolders are included.
+WATCH_FOLDERS = [Path(p).expanduser() for p in _env("SEARCHERY_FOLDERS", "").split(os.pathsep) if p.strip()]
+# How often (seconds) to look for new or changed files. 0 = only at startup.
+RESCAN_SECONDS = _env("SEARCHERY_RESCAN_SECONDS", 60, int)
 
 # --- Models (all CPU friendly) -------------------------------------------
 # ~22M params, 384-dim vectors, fast on CPU.

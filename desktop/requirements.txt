@@ -1,0 +1,5 @@
+# Extra packages for building Searchery Desktop (on top of ../requirements.txt
+# and ../photos/requirements.txt).
+pywebview>=6.0
+PyGObject>=3.50        # talks to the system's GTK + WebKit window
+pyinstaller>=6.10

@@ -4,8 +4,6 @@ data/
 uploaded_files/
 *.pyc
 *.zip
-photos/data/
-photos/uploaded_photos/
 build/
 dist/
 *.AppImage

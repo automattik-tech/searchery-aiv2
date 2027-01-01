@@ -227,9 +227,12 @@ class SearchEngine:
                     if doc and doc.get("size") == stat.st_size and doc.get("mtime") == stat.st_mtime:
                         continue
                     if doc and doc.get("sha1") == _fingerprint(path):
+                        # Touched but not changed: remember the new size and
+                        # date so it isn't hashed again on every scan.
                         with self._lock:
                             if key in self.docs:
-                                self.docs[key]["mtime"] = stat.st_mtime
+                                self.docs[key].update(size=stat.st_size, mtime=stat.st_mtime)
+                        changed = True
                         continue
                     self.add(path, key=key, source=source, save=False)
                     changed = True
