@@ -11,7 +11,7 @@ Everything runs on your computer. Nothing is uploaded anywhere.
 
 ## Install on Windows
 
-1. Download `Searchery-Setup-<version>.exe` from the repository's Releases page, or from the latest run of the **Windows desktop app** workflow under Actions.
+1. Download `Searchery-Setup-<version>.exe` from the repository's Releases page, or from the latest run of the **Desktop apps** workflow under Actions.
 2. Double-click it. It installs for your user account only, so it doesn't need an administrator password.
 3. The installer isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 
@@ -21,7 +21,7 @@ It needs Windows 10 or 11 (64-bit) and Microsoft Edge WebView2, which Windows 11
 
 ## Install on Linux
 
-1. Download `Searchery-x86_64.AppImage`.
+1. Download `Searchery-x86_64.AppImage` from the repository's Releases page.
 2. Make it executable: right-click → Properties → "Allow executing file as program", or:
    ```bash
    chmod +x Searchery-x86_64.AppImage
@@ -48,7 +48,7 @@ To uninstall on Windows, use Settings → Apps → Installed apps → Searchery.
 
 ### Windows
 
-Every pull request that touches the app, and every `v*` tag, builds the installer on GitHub Actions (`.github/workflows/windows-desktop.yml`), starts it once as a check, and uploads it. A tag also attaches it to a release. To build on your own Windows PC, install Python 3.12, Git and Inno Setup 6 (`winget install JRSoftware.InnoSetup`), then in PowerShell:
+Every pull request that touches the app, and every `v*` tag, builds the Windows installer and the Linux AppImage on GitHub Actions (`.github/workflows/desktop-apps.yml`), starts each once as a check, and uploads them. A tag also attaches them to a release, with one `SHA256SUMS.txt` for all the files. To build on your own Windows PC, install Python 3.12, Git and Inno Setup 6 (`winget install JRSoftware.InnoSetup`), then in PowerShell:
 
 ```powershell
 git clone --recurse-submodules https://github.com/automattik-tech/searchery-aiv2.git; cd searchery-aiv2
