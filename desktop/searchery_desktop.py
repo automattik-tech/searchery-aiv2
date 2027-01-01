@@ -2,10 +2,9 @@
 
 Both apps run inside this process on private ports on 127.0.0.1, so nothing
 is reachable from other computers. The window is the system's own web view
-(WebKitGTK on Linux), which keeps the download much smaller than bundling a
-browser engine.
+(WebKitGTK on Linux, Edge WebView2 on Windows), which keeps the download
+much smaller than bundling a browser engine.
 """
-import fcntl
 import importlib.util
 import json
 import logging
@@ -16,11 +15,22 @@ import threading
 import time
 from pathlib import Path
 
+IS_WINDOWS = sys.platform == "win32"
+if IS_WINDOWS:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import win_support
+else:
+    import fcntl
+
 # Where the code is: the repository when run from source, the unpacked
 # bundle when run from the packaged app.
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 HOME = Path.home()
-DATA = Path(os.getenv("XDG_DATA_HOME") or HOME / ".local/share") / "searchery"
+if IS_WINDOWS:
+    DATA = win_support.data_folder()
+    win_support.quiet_output(DATA / "logs" / "searchery.log")
+else:
+    DATA = Path(os.getenv("XDG_DATA_HOME") or HOME / ".local/share") / "searchery"
 SETTINGS_FILE = DATA / "settings.json"
 AUTOSTART_FILE = Path(os.getenv("XDG_CONFIG_HOME") or HOME / ".config") / "autostart" / "searchery.desktop"
 PHOTO_RESCAN_SECONDS = 60
@@ -33,7 +43,7 @@ log = logging.getLogger("searchery.desktop")
 def load_settings():
     settings = {"document_folders": [], "photo_folders": []}
     try:
-        saved = json.loads(SETTINGS_FILE.read_text())
+        saved = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
         for key in settings:
             settings[key] = [str(p) for p in saved.get(key, []) if isinstance(p, str)]
     except FileNotFoundError:
@@ -46,13 +56,15 @@ def load_settings():
 def save_settings(settings):
     DATA.mkdir(parents=True, exist_ok=True)
     tmp = SETTINGS_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(settings, indent=2))
+    tmp.write_text(json.dumps(settings, indent=2), encoding="utf-8")
     tmp.replace(SETTINGS_FILE)
 
 
 def single_instance():
     """Two copies writing one index would corrupt it, so allow only one."""
     DATA.mkdir(parents=True, exist_ok=True)
+    if IS_WINDOWS:
+        return win_support.lock_file(DATA / ".lock")
     handle = open(DATA / ".lock", "w")
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -95,6 +107,8 @@ def serve(flask_app):
 
 
 def _launch_command():
+    if IS_WINDOWS:
+        return win_support.launch_command(Path(__file__).resolve())
     # Inside an AppImage, $APPIMAGE is the .AppImage file itself.
     target = os.getenv("APPIMAGE") or sys.executable
     if getattr(sys, "frozen", False) or os.getenv("APPIMAGE"):
@@ -115,16 +129,18 @@ class Api:
     def get_state(self):
         suggestions = {}
         for kind, name in (("document_folders", "Documents"), ("photo_folders", "Pictures")):
-            path = HOME / name
+            path = win_support.known_folder(name) if IS_WINDOWS else HOME / name
             if path.is_dir() and str(path) not in self._settings[kind]:
                 suggestions[kind] = str(path)
         return {
             **self._settings,
             "urls": self._urls,
             "suggestions": suggestions,
-            "autostart": AUTOSTART_FILE.exists(),
-            "data_folder": str(DATA).replace(str(HOME), "~", 1),
+            "autostart": win_support.autostart_enabled() if IS_WINDOWS else AUTOSTART_FILE.exists(),
+            "data_folder": str(DATA) if IS_WINDOWS else str(DATA).replace(str(HOME), "~", 1),
             "home": str(HOME),
+            "sep": os.sep,
+            "windows": IS_WINDOWS,
         }
 
     def choose_folder(self, kind):
@@ -140,6 +156,8 @@ class Api:
         if kind in self._settings and Path(path).is_dir() and path not in self._settings[kind]:
             if path == str(HOME):
                 return {**self.get_state(), "error": "Your whole home folder is too big. Choose a folder inside it."}
+            if Path(path).parent == Path(path):
+                return {**self.get_state(), "error": "A whole drive is too big. Choose a folder on it."}
             with self._lock:
                 self._settings[kind].append(path)
                 self._apply()
@@ -153,7 +171,9 @@ class Api:
         return self.get_state()
 
     def set_autostart(self, enabled):
-        if enabled:
+        if IS_WINDOWS:
+            win_support.set_autostart(bool(enabled), _launch_command())
+        elif enabled:
             AUTOSTART_FILE.parent.mkdir(parents=True, exist_ok=True)
             AUTOSTART_FILE.write_text(
                 "[Desktop Entry]\nType=Application\nName=Searchery\n"
@@ -180,6 +200,8 @@ Install it, then open Searchery again:
 
 
 def system_webview_available():
+    if IS_WINDOWS:
+        return win_support.webview2_available()
     try:
         import gi
 
@@ -194,6 +216,9 @@ def system_webview_available():
 
 def show_error(message):
     print(message, file=sys.stderr)
+    if IS_WINDOWS:
+        win_support.message_box(message)
+        return
     import shutil
     import subprocess
 
@@ -213,15 +238,53 @@ def watch_photos(library):
         library.scan()
 
 
+def smoke_test(window, urls, report_file):
+    """For automated builds: check that the packaged app really starts, both
+    servers answer and the window's page can call back into Python, write
+    the results to report_file, then close."""
+    import urllib.request
+
+    report = {}
+    for name, url in urls.items():
+        try:
+            with urllib.request.urlopen(url + "api/status", timeout=30) as resp:
+                report[name] = resp.status
+        except Exception as exc:
+            report[name] = repr(exc)
+    for _ in range(60):  # the shell fills in the frames once the JS bridge is ready
+        try:
+            frames = window.evaluate_js("[document.getElementById('documents').src, document.getElementById('photos').src]")
+        except Exception as exc:
+            frames = repr(exc)
+        if isinstance(frames, list) and all(frames):
+            break
+        time.sleep(1)
+    report["frames"] = frames
+    report["ok"] = (all(report[n] == 200 for n in urls)
+                    and isinstance(frames, list) and [f.rstrip("/") for f in frames] == [u.rstrip("/") for u in urls.values()])
+    Path(report_file).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    window.destroy()
+
+
 def main():
     lock = single_instance()
     if lock is None:
         print("Searchery is already running.", file=sys.stderr)
+        if IS_WINDOWS:
+            win_support.message_box("Searchery is already open. Look for its window on the taskbar.", error=False)
         return 1
 
     if not os.getenv("SEARCHERY_GUI") and not system_webview_available():
-        show_error(WEBKIT_MISSING)
+        if IS_WINDOWS:
+            win_support.explain_missing_webview2()
+        else:
+            show_error(WEBKIT_MISSING)
         return 1
+
+    if IS_WINDOWS:
+        # Without Developer Mode, Windows can't make the symlinks Hugging Face's
+        # cache prefers; it copies instead, which is fine, so skip the warning.
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
     settings = load_settings()
     configure_environment(settings)
@@ -236,15 +299,25 @@ def main():
 
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-    webview.create_window(
+    window = webview.create_window(
         "Searchery", url=str(ROOT / "desktop" / "shell.html"),
         js_api=Api(settings, docs, photos, urls),
         width=1360, height=880, min_size=(860, 560),
     )
-    webview.start(gui=os.getenv("SEARCHERY_GUI") or None, private_mode=False,
+    if os.getenv("SEARCHERY_SMOKE_TEST"):
+        window.events.loaded += lambda: threading.Thread(
+            target=smoke_test, args=(window, urls, os.environ["SEARCHERY_SMOKE_TEST"]), daemon=True).start()
+    # On Windows insist on WebView2: pywebview would otherwise fall back to
+    # the old Internet Explorer engine, which can't run the apps' pages.
+    gui = os.getenv("SEARCHERY_GUI") or ("edgechromium" if IS_WINDOWS else None)
+    webview.start(gui=gui, private_mode=False,
                   storage_path=str(DATA / "webview"), debug=os.getenv("SEARCHERY_DEBUG") == "1")
     return 0
 
 
 if __name__ == "__main__":
+    if IS_WINDOWS:
+        import multiprocessing
+
+        multiprocessing.freeze_support()  # in case a library starts a worker process
     sys.exit(main())

@@ -1,0 +1,4 @@
+# Extra packages for building Searchery Desktop on Windows (on top of
+# ../../requirements.txt and ../../photos/requirements.txt).
+pywebview>=6.0         # pulls in pythonnet, which talks to Edge WebView2
+pyinstaller>=6.10

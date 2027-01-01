@@ -137,9 +137,11 @@
     for (const card of document.querySelectorAll(".card[data-kind]")) {
       const kind = card.dataset.kind;
       const folders = state[kind];
-      const tidy = (p) => (p === state.home || p.startsWith(state.home + "/")) ? "~" + p.slice(state.home.length) : p;
+      const sep = state.sep || "/";
+      // Linux shows home as ~; Windows users know their full paths instead.
+      const tidy = (p) => (!state.windows && (p === state.home || p.startsWith(state.home + sep))) ? "~" + p.slice(state.home.length) : p;
       $("ul", card).innerHTML = folders.length ? folders.map((p) => {
-        const shown = tidy(p), cut = shown.lastIndexOf("/");
+        const shown = tidy(p), cut = shown.lastIndexOf(sep);
         return `<li><div class="path" title="${esc(p)}"><span>${esc(shown.slice(0, cut + 1))}</span><b>${esc(shown.slice(cut + 1))}</b></div>
           <button class="remove" data-path="${esc(p)}">Remove</button></li>`;
       }).join("") : `<li class="none">No folders yet</li>`;
